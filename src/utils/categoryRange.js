@@ -88,6 +88,20 @@ export const buildSeries = (rows, months, keys, otherKeys = []) => {
     return months.map((month) => byMonth[month]);
 };
 
+// Budget targets alongside the series, as `${key}__target` fields for a
+// dashed line. Months without a target stay unset so the line breaks there.
+export const targetKey = (key) => `${key}__target`;
+
+export const addTargets = (data, targets = {}, keys = []) => data.map((point) => {
+    const next = { ...point };
+    keys.forEach((key) => {
+        if (key === OTHER_KEY) return;
+        const target = targets[point.month]?.[key];
+        if (target !== undefined) next[targetKey(key)] = target;
+    });
+    return next;
+});
+
 export const summarizeSeries = (data, key) => {
     const values = data.map((point) => ({ month: point.month, value: point[key] ?? 0 }));
     const total = values.reduce((sum, { value }) => sum + value, 0);

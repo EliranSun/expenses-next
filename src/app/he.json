@@ -12,6 +12,7 @@
     "budget_title": "תקצוב לחודש הנבחר",
     "budget_category": "קטגוריה",
     "budget_vs_actual": "בפועל מול יעד",
+    "budget_target": "יעד",
     "budget_edit_title": "עריכת תקציב",
     "budget_edit_hint": "שינוי חל מהחודש שנבחר והלאה; חודשים קודמים שומרים על היעד שהיה להם.",
     "budget_exceptions_title": "חריגה לחודש אחד",

@@ -1,5 +1,7 @@
 import {
     addMonths,
+    addTargets,
+    targetKey,
     buildSeries,
     categoryHref,
     monthsBetween,
@@ -125,5 +127,34 @@ describe('monthTransactionsHref', () => {
     it('links to the homepage month with categories', () => {
         expect(monthTransactionsHref({ month: '2025-02', categories: ['groceries', 'car'], account: 'shared' }))
             .toBe('/?year=25&month=02&account=shared&category=groceries%2Ccar');
+    });
+});
+
+describe('addTargets', () => {
+    const data = [
+        { month: '2026-01', groceries: 900, [OTHER_KEY]: 50 },
+        { month: '2026-02', groceries: 1100, [OTHER_KEY]: 70 },
+    ];
+
+    it('sets target fields per month', () => {
+        const result = addTargets(data, { '2026-01': { groceries: 1000 }, '2026-02': { groceries: 800 } }, ['groceries']);
+        expect(result.map((p) => p[targetKey('groceries')])).toEqual([1000, 800]);
+        expect(result[0].groceries).toBe(900);
+    });
+
+    it('leaves months without a target unset', () => {
+        const result = addTargets(data, { '2026-02': { groceries: 800 } }, ['groceries']);
+        expect(result[0]).not.toHaveProperty(targetKey('groceries'));
+        expect(result[1][targetKey('groceries')]).toBe(800);
+    });
+
+    it('ignores OTHER_KEY', () => {
+        const result = addTargets(data, { '2026-01': { [OTHER_KEY]: 5 } }, [OTHER_KEY]);
+        expect(result[0]).not.toHaveProperty(targetKey(OTHER_KEY));
+    });
+
+    it('does not change the input points', () => {
+        addTargets(data, { '2026-01': { groceries: 1000 } }, ['groceries']);
+        expect(data[0]).not.toHaveProperty(targetKey('groceries'));
     });
 });

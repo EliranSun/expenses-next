@@ -1,6 +1,6 @@
 import { MainNavBar } from "@/components/molecules/MainNavBar";
 import { Accounts } from "@/constants/account";
-import { fetchCategoryMonthlyTotals } from "@/utils/db";
+import { fetchBudgetTargets, fetchCategoryMonthlyTotals } from "@/utils/db";
 import { parseRange } from "@/utils/categoryRange";
 import { CategoryAnalytics } from "./CategoryAnalytics";
 
@@ -11,15 +11,19 @@ export default async function CategoriesPage({ searchParams }) {
 
     // Same guard as fetchExpenses: an account with no numbers has no rows.
     const accounts = account ? Accounts[account] : undefined;
-    const rows = account && !accounts?.length
-        ? []
-        : await fetchCategoryMonthlyTotals({ startDate: range.startDate, endDate: range.endDate, accounts });
+    const [rows, targets] = await Promise.all([
+        account && !accounts?.length
+            ? []
+            : fetchCategoryMonthlyTotals({ startDate: range.startDate, endDate: range.endDate, accounts }),
+        fetchBudgetTargets({ account, from: range.from, to: range.to }),
+    ]);
 
     return (
         <div className="p-4 max-w-screen-2xl mx-auto">
             <MainNavBar />
             <CategoryAnalytics
                 rows={rows}
+                targets={targets}
                 selected={selected}
                 from={range.from}
                 to={range.to}

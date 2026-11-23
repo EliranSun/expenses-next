@@ -21,6 +21,7 @@ import { Pill } from "@/components/molecules/navbar";
 import { usePrefersDark } from "@/hooks/usePrefersDark";
 import {
     addMonths,
+    addTargets,
     buildSeries,
     formatMonthLabel,
     monthKeyOf,
@@ -29,6 +30,7 @@ import {
     OTHER_KEY,
     resolveSeries,
     summarizeSeries,
+    targetKey,
     totalsByKind,
 } from "@/utils/categoryRange";
 import keys from "@/app/he.json";
@@ -108,7 +110,7 @@ const ChartTooltip = ({ active, payload, label }) => {
     return (
         <div dir="rtl" className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-md p-2 text-xs space-y-1">
             <div className="font-bold text-gray-900 dark:text-gray-100">{formatMonthLabel(label)}</div>
-            {payload.map((entry) => (
+            {payload.filter((entry) => entry.value != null).map((entry) => (
                 <div key={entry.dataKey} className="flex items-center gap-2 text-gray-700 dark:text-gray-200">
                     <Swatch color={entry.color} />
                     <span className="flex-1">{entry.name}</span>
@@ -119,7 +121,7 @@ const ChartTooltip = ({ active, payload, label }) => {
     );
 };
 
-const TrendChart = ({ data, seriesKeys, colorOf, chartType }) => {
+const TrendChart = ({ data, seriesKeys, targetKeys = [], colorOf, chartType }) => {
     const isDark = usePrefersDark();
     const chrome = CHROME[isDark ? "dark" : "light"];
 
@@ -169,6 +171,22 @@ const TrendChart = ({ data, seriesKeys, colorOf, chartType }) => {
                                 strokeWidth={2}
                                 dot={{ r: 4, strokeWidth: 2, stroke: chrome.surface, fill: colorOf(key) }}
                                 activeDot={{ r: 5, strokeWidth: 2, stroke: chrome.surface }}
+                                isAnimationActive={false} />
+                        ))}
+                        {/* Budget target per category, dashed in the series colour. */}
+                        {targetKeys.map((key) => (
+                            <Line
+                                key={targetKey(key)}
+                                type="linear"
+                                dataKey={targetKey(key)}
+                                name={`${seriesLabel(key)} · ${keys.budget_target}`}
+                                stroke={colorOf(key)}
+                                strokeWidth={1.5}
+                                strokeDasharray="4 4"
+                                dot={false}
+                                activeDot={false}
+                                legendType="none"
+                                connectNulls={false}
                                 isAnimationActive={false} />
                         ))}
                     </LineChart>
@@ -275,7 +293,9 @@ const MonthTable = ({ data, seriesKeys, selected, account }) => {
     );
 };
 
-export const CategoryAnalytics = ({ rows, selected, from, to, account, chart }) => {
+const NO_TARGETS = {};
+
+export const CategoryAnalytics = ({ rows, targets = NO_TARGETS, selected, from, to, account, chart }) => {
     const router = useRouter();
     const [isPending, startTransition] = useTransition();
     const isDark = usePrefersDark();
@@ -288,8 +308,12 @@ export const CategoryAnalytics = ({ rows, selected, from, to, account, chart }) 
     const { keys: categoryKeys, otherKeys } = useMemo(() => resolveSeries(rows, selected), [rows, selected]);
     const seriesKeys = otherKeys.length ? [...categoryKeys, OTHER_KEY] : categoryKeys;
     const data = useMemo(
-        () => buildSeries(rows, months, categoryKeys, otherKeys),
-        [rows, months, categoryKeys, otherKeys],
+        () => addTargets(buildSeries(rows, months, categoryKeys, otherKeys), targets, categoryKeys),
+        [rows, months, categoryKeys, otherKeys, targets],
+    );
+    const targetKeys = useMemo(
+        () => categoryKeys.filter((key) => data.some((point) => point[targetKey(key)] !== undefined)),
+        [categoryKeys, data],
     );
     const totals = useMemo(() => totalsByKind(rows), [rows]);
 
@@ -398,7 +422,7 @@ export const CategoryAnalytics = ({ rows, selected, from, to, account, chart }) 
                             {selected.length === 0 && (
                                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">{keys.all_categories_hint}</p>
                             )}
-                            <TrendChart data={data} seriesKeys={seriesKeys} colorOf={colorOf} chartType={chartType} />
+                            <TrendChart data={data} seriesKeys={seriesKeys} targetKeys={targetKeys} colorOf={colorOf} chartType={chartType} />
                         </Card>
                         <SeriesSummary data={data} seriesKeys={seriesKeys} colorOf={colorOf} />
                         <MonthTable data={data} seriesKeys={seriesKeys} selected={selected} account={account} />
