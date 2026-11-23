@@ -27,7 +27,12 @@ const linkButtonClass = "text-sm text-gray-500 hover:text-red-500 underline";
 const useRunAction = () => {
     const router = useRouter();
     return async (action, args) => {
-        const res = await action(args);
+        let res;
+        try {
+            res = await action(args);
+        } catch (error) {
+            res = { ok: false, error: error?.message };
+        }
         if (!res?.ok) {
             toast.error(`${keys.budget_save_failed}: ${res?.error ?? ""}`);
             return false;
@@ -158,7 +163,10 @@ export function BudgetEditor({ account, entries, actions, currentMonth = monthKe
 
     const historyByCategory = useMemo(() => {
         const result = {};
-        entries.budgets.forEach((entry) => { (result[entry.category] ??= []).push(entry); });
+        entries.budgets.forEach((entry) => {
+            if (!Object.hasOwn(result, entry.category)) result[entry.category] = [];
+            result[entry.category].push(entry);
+        });
         Object.values(result).forEach((list) => list.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)));
         return result;
     }, [entries.budgets]);
@@ -184,7 +192,7 @@ export function BudgetEditor({ account, entries, actions, currentMonth = monthKe
                             category={category}
                             name={name}
                             emoji={emoji}
-                            history={historyByCategory[category] ?? []}
+                            history={Object.hasOwn(historyByCategory, category) ? historyByCategory[category] : []}
                             currentMonth={currentMonth}
                             run={run}
                             actions={actions} />

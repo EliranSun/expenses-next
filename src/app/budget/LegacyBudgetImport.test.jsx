@@ -6,6 +6,7 @@ const importLegacyBudgets = jest.fn();
 const mockRefresh = jest.fn();
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
+const { toast } = jest.requireMock('sonner');
 
 afterEach(() => window.localStorage.clear());
 
@@ -38,6 +39,19 @@ describe('LegacyBudgetImport', () => {
         fireEvent.click(await screen.findByRole('button', { name: /ייבוא/ }));
 
         await waitFor(() => expect(importLegacyBudgets).toHaveBeenCalled());
+        expect(window.localStorage.getItem('budgetOverrides')).not.toBeNull();
+    });
+
+    it('re-enables the button and shows an error when the request fails', async () => {
+        window.localStorage.setItem('budgetOverrides', JSON.stringify({ default: { groceries: 900 } }));
+        importLegacyBudgets.mockRejectedValueOnce(new Error('network down'));
+        render(<LegacyBudgetImport importLegacyBudgets={importLegacyBudgets} />);
+
+        const button = await screen.findByRole('button', { name: /ייבוא/ });
+        fireEvent.click(button);
+
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('network down')));
+        expect(button).not.toBeDisabled();
         expect(window.localStorage.getItem('budgetOverrides')).not.toBeNull();
     });
 });

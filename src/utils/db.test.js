@@ -744,6 +744,9 @@ describe('budgets', () => {
         { category: 'nope' },
         { effectiveFrom: '2026-13' },
         { amount: 'abc' },
+        { category: 'constructor' },
+        { category: '__proto__' },
+        { category: 'toString' },
     ])('setBudget rejects invalid input without querying (%o)', async (override) => {
         const res = await setBudget({ account: 'private', category: 'groceries', amount: 800, effectiveFrom: '2026-03', ...override });
         expect(res.ok).toBe(false);

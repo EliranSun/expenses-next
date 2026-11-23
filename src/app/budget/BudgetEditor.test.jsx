@@ -10,6 +10,7 @@ const actions = { setBudget, deleteBudget, setBudgetException, deleteBudgetExcep
 const mockRefresh = jest.fn();
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }));
 jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
+const { toast } = jest.requireMock('sonner');
 
 const entries = {
     budgets: [
@@ -80,5 +81,16 @@ describe('BudgetEditor', () => {
         await waitFor(() => expect(setBudgetException).toHaveBeenCalledWith({
             account: 'private', category: 'groceries', amount: 2000, month: '2026-12',
         }));
+    });
+
+    it('shows an error when the save request itself fails', async () => {
+        setBudget.mockRejectedValueOnce(new Error('network down'));
+        renderEditor();
+        const row = within(editRow('מצרכים'));
+        fireEvent.change(row.getByLabelText('סכום'), { target: { value: '900' } });
+        fireEvent.click(row.getByRole('button', { name: 'שמור' }));
+
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('network down')));
+        expect(mockRefresh).not.toHaveBeenCalled();
     });
 });

@@ -170,3 +170,15 @@ describe('mapLegacyOverrides', () => {
         expect(mapLegacyOverrides(null)).toEqual({ budgets: [], exceptions: [] });
     });
 });
+
+describe('prototype-named categories', () => {
+    it('resolveTargets does not throw on a stored row named like an Object method', () => {
+        const budgets = [{ category: 'constructor', amount: 5, effectiveFrom: '2025-01' }, ...groceries];
+        expect(() => resolveTargets({ budgets, exceptions: [], months: ['2026-04'] })).not.toThrow();
+        expect(resolveTargets({ budgets, exceptions: [], months: ['2026-04'] })['2026-04'].groceries).toBe(800);
+    });
+
+    it('mapLegacyOverrides drops Object method names', () => {
+        expect(mapLegacyOverrides({ default: { constructor: 5, toString: 1 } })).toEqual({ budgets: [], exceptions: [] });
+    });
+});

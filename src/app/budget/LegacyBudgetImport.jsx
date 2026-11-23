@@ -33,7 +33,12 @@ export function LegacyBudgetImport({ importLegacyBudgets }) {
 
     const onImport = async () => {
         setBusy(true);
-        const res = await importLegacyBudgets(mapLegacyOverrides(legacy));
+        let res;
+        try {
+            res = await importLegacyBudgets(mapLegacyOverrides(legacy));
+        } catch (error) {
+            res = { ok: false, error: error?.message };
+        }
         setBusy(false);
         if (!res?.ok) {
             toast.error(`${keys.budget_save_failed}: ${res?.error ?? ""}`);

@@ -597,7 +597,7 @@ export async function fetchBudgetTargets({ account, from, to } = {}) {
 
 const budgetKeyError = ({ account, category }) => {
     if (!BUDGET_ACCOUNTS.includes(account)) return 'invalid account';
-    if (!Categories[category]) return 'invalid category';
+    if (typeof category !== 'string' || !Object.hasOwn(Categories, category)) return 'invalid category';
     return null;
 };
 

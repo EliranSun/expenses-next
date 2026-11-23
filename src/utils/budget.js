@@ -10,6 +10,8 @@ const MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export const isMonthKey = (value) => typeof value === 'string' && MONTH_KEY_RE.test(value);
 
+export const isBudgetCategory = (category) => typeof category === 'string' && Object.hasOwn(Categories, category);
+
 export const toMonthStart = (monthKey) => `${monthKey}-01`;
 
 // Target per month and category for one account group. Precedence: the
@@ -17,21 +19,25 @@ export const toMonthStart = (monthKey) => `${monthKey}-01`;
 // else no target. A winning row with a null amount also means no target.
 // Categories without a target are absent from the month's object.
 export const resolveTargets = ({ budgets = [], exceptions = [], months = [] }) => {
-    const byCategory = {};
+    // Maps, not plain objects: a stored category named like an Object
+    // method ('constructor') must not collide with prototype properties.
+    const byCategory = new Map();
     budgets.forEach((row) => {
-        (byCategory[row.category] ??= []).push(row);
+        if (!byCategory.has(row.category)) byCategory.set(row.category, []);
+        byCategory.get(row.category).push(row);
     });
-    Object.values(byCategory).forEach((rows) => rows.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)));
+    byCategory.forEach((rows) => rows.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)));
 
-    const exceptionsByMonth = {};
+    const exceptionsByMonth = new Map();
     exceptions.forEach(({ category, month, amount }) => {
-        (exceptionsByMonth[month] ??= {})[category] = amount;
+        if (!exceptionsByMonth.has(month)) exceptionsByMonth.set(month, new Map());
+        exceptionsByMonth.get(month).set(category, amount);
     });
 
     const result = {};
     months.forEach((month) => {
         const targets = {};
-        Object.entries(byCategory).forEach(([category, rows]) => {
+        byCategory.forEach((rows, category) => {
             let current;
             for (const row of rows) {
                 if (row.effectiveFrom > month) break;
@@ -39,7 +45,7 @@ export const resolveTargets = ({ budgets = [], exceptions = [], months = [] }) =
             }
             if (current && current.amount != null) targets[category] = current.amount;
         });
-        Object.entries(exceptionsByMonth[month] ?? {}).forEach(([category, amount]) => {
+        (exceptionsByMonth.get(month) ?? new Map()).forEach((amount, category) => {
             if (amount == null) delete targets[category];
             else targets[category] = amount;
         });
@@ -90,7 +96,7 @@ export const mapLegacyOverrides = (overrides) => {
     const budgets = [];
     const exceptions = [];
     if (!overrides || typeof overrides !== 'object') return { budgets, exceptions };
-    const valid = (category, amount) => Categories[category] && typeof amount === 'number' && Number.isFinite(amount);
+    const valid = (category, amount) => isBudgetCategory(category) && typeof amount === 'number' && Number.isFinite(amount);
     Object.entries(overrides.default ?? {}).forEach(([category, amount]) => {
         if (valid(category, amount)) {
             budgets.push({ account: 'private', category, amount, effectiveFrom: LEGACY_DEFAULT_FROM });
