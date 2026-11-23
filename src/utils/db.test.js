@@ -18,6 +18,12 @@ import {
     updateDate,
     updateExpense,
     updateExpenses,
+    fetchBudgetTargets,
+    setBudget,
+    setBudgetException,
+    deleteBudget,
+    deleteBudgetException,
+    importLegacyBudgets,
 } from './db';
 
 jest.mock('@neondatabase/serverless', () => ({
@@ -678,5 +684,104 @@ describe('dismissDuplicateGroup', () => {
     it('returns { ok: false, error } when the driver throws', async () => {
         sqlMock.mockRejectedValueOnce(new Error('boom'));
         expect(await dismissDuplicateGroup(['a', 'b'])).toEqual({ ok: false, error: 'boom' });
+    });
+});
+
+describe('budgets', () => {
+    const budgetRows = (rows) => rows.map(([account, category, amount, effective_from]) => ({ account, category, amount, effective_from }));
+    const exceptionRows = (rows) => rows.map(([account, category, amount, month]) => ({ account, category, amount, month }));
+
+    it('fetchBudgetTargets resolves private targets', async () => {
+        sqlMock
+            .mockResolvedValueOnce(budgetRows([
+                ['private', 'groceries', 1000, '2025-01'],
+                ['private', 'groceries', 800, '2026-03'],
+            ]))
+            .mockResolvedValueOnce(exceptionRows([]));
+
+        const result = await fetchBudgetTargets({ account: 'private', from: '2026-02', to: '2026-03' });
+
+        expect(result).toEqual({ '2026-02': { groceries: 1000 }, '2026-03': { groceries: 800 } });
+        expect(sqlMock.mock.calls[0][1]).toEqual([['private']]);
+    });
+
+    it('fetchBudgetTargets sums groups for all and for no account', async () => {
+        const mockRows = () => sqlMock
+            .mockResolvedValueOnce(budgetRows([
+                ['private', 'groceries', 1000, '2025-01'],
+                ['shared', 'groceries', 500, '2025-01'],
+                ['shared', 'house', 5000, '2025-01'],
+            ]))
+            .mockResolvedValueOnce(exceptionRows([['private', 'vacation', 0, '2026-02']]));
+
+        mockRows();
+        const all = await fetchBudgetTargets({ account: 'all', from: '2026-02', to: '2026-02' });
+        expect(sqlMock.mock.calls[0][1]).toEqual([['private', 'shared', 'wife']]);
+        mockRows();
+        const none = await fetchBudgetTargets({ from: '2026-02', to: '2026-02' });
+
+        expect(all).toEqual({ '2026-02': { groceries: 1500, house: 5000, vacation: 0 } });
+        expect(none).toEqual(all);
+    });
+
+    it('setBudget upserts with the first of the month', async () => {
+        sqlMock.mockResolvedValueOnce([]);
+        const res = await setBudget({ account: 'private', category: 'groceries', amount: 800, effectiveFrom: '2026-03' });
+
+        expect(res).toEqual({ ok: true });
+        expect(sqlMock.mock.calls[0][0]).toMatch(/ON CONFLICT \(account, category, effective_from\)/);
+        expect(sqlMock.mock.calls[0][1]).toEqual(['private', 'groceries', 800, '2026-03-01']);
+    });
+
+    it('setBudget stores null as no target', async () => {
+        sqlMock.mockResolvedValueOnce([]);
+        await setBudget({ account: 'shared', category: 'house', amount: null, effectiveFrom: '2026-03' });
+        expect(sqlMock.mock.calls[0][1]).toEqual(['shared', 'house', null, '2026-03-01']);
+    });
+
+    it.each([
+        { account: 'all' },
+        { category: 'nope' },
+        { effectiveFrom: '2026-13' },
+        { amount: 'abc' },
+    ])('setBudget rejects invalid input without querying (%o)', async (override) => {
+        const res = await setBudget({ account: 'private', category: 'groceries', amount: 800, effectiveFrom: '2026-03', ...override });
+        expect(res.ok).toBe(false);
+        expect(sqlMock).not.toHaveBeenCalled();
+    });
+
+    it('setBudgetException upserts for the month', async () => {
+        sqlMock.mockResolvedValueOnce([]);
+        const res = await setBudgetException({ account: 'private', category: 'gifts', amount: 2000, month: '2026-12' });
+        expect(res).toEqual({ ok: true });
+        expect(sqlMock.mock.calls[0][0]).toMatch(/ON CONFLICT \(account, category, month\)/);
+        expect(sqlMock.mock.calls[0][1]).toEqual(['private', 'gifts', 2000, '2026-12-01']);
+    });
+
+    it('deleteBudget and deleteBudgetException delete one row', async () => {
+        sqlMock.mockResolvedValue([]);
+        expect(await deleteBudget({ account: 'private', category: 'groceries', effectiveFrom: '2026-03' })).toEqual({ ok: true });
+        expect(sqlMock.mock.calls[0][1]).toEqual(['private', 'groceries', '2026-03-01']);
+        expect(await deleteBudgetException({ account: 'private', category: 'gifts', month: '2026-12' })).toEqual({ ok: true });
+        expect(sqlMock.mock.calls[1][1]).toEqual(['private', 'gifts', '2026-12-01']);
+    });
+
+    const legacy = {
+        budgets: [{ account: 'private', category: 'groceries', amount: 900, effectiveFrom: '2025-07' }],
+        exceptions: [{ account: 'private', category: 'gifts', amount: 300, month: '2025-12' }],
+    };
+
+    it('importLegacyBudgets writes everything in one transaction', async () => {
+        sqlMock.mockReturnValue('Q');
+        const res = await importLegacyBudgets(legacy);
+        expect(res).toEqual({ ok: true, data: { imported: 2 } });
+        expect(sqlMock.transaction).toHaveBeenCalledTimes(1);
+        expect(sqlMock.transaction.mock.calls[0][0]).toHaveLength(2);
+    });
+
+    it('importLegacyBudgets rejects the whole import if one entry is invalid', async () => {
+        const res = await importLegacyBudgets({ ...legacy, exceptions: [{ ...legacy.exceptions[0], category: 'nope' }] });
+        expect(res.ok).toBe(false);
+        expect(sqlMock.transaction).not.toHaveBeenCalled();
     });
 });

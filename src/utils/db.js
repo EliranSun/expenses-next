@@ -2,6 +2,8 @@ import { neon } from '@neondatabase/serverless';
 import { Accounts } from '@/constants/account';
 import { isValidInsertRow } from '@/utils';
 import { Categories } from '@/constants';
+import { BUDGET_ACCOUNTS, isMonthKey, resolveTargets, sumGroups, toMonthStart } from '@/utils/budget';
+import { monthsBetween } from '@/utils/categoryRange';
 
 const DEFAULT_LIMIT = 1000;
 
@@ -551,5 +553,138 @@ export async function updateDate(id, date) {
     } catch (error) {
         console.error('updateDate failed:', error);
         return { ok: false, error: error.message ?? 'update failed' };
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Budgets (migration 0005). Rows are resolved into per-month targets in
+// src/utils/budget.js.
+
+const toAmount = (value) => (value == null ? null : Number(value));
+
+// Raw budget rows per account group, month keys as 'YYYY-MM'.
+export async function fetchBudgetEntries({ accounts = BUDGET_ACCOUNTS } = {}) {
+    const sql = getSql();
+    const [budgets, exceptions] = await Promise.all([
+        sql(`SELECT account, category, amount::float AS amount,
+                    TO_CHAR(effective_from, 'YYYY-MM') AS effective_from
+             FROM budgets WHERE account = ANY($1)
+             ORDER BY category, effective_from`, [accounts]),
+        sql(`SELECT account, category, amount::float AS amount,
+                    TO_CHAR(month, 'YYYY-MM') AS month
+             FROM budget_exceptions WHERE account = ANY($1)
+             ORDER BY category, month`, [accounts]),
+    ]);
+    const result = Object.fromEntries(accounts.map((account) => [account, { budgets: [], exceptions: [] }]));
+    budgets.forEach(({ account, category, amount, effective_from: effectiveFrom }) => {
+        result[account]?.budgets.push({ category, amount: toAmount(amount), effectiveFrom });
+    });
+    exceptions.forEach(({ account, category, amount, month }) => {
+        result[account]?.exceptions.push({ category, month, amount: toAmount(amount) });
+    });
+    return result;
+}
+
+// Targets per month ('YYYY-MM', inclusive range) and category for one account
+// group, or the sum of all groups for 'all' / no account.
+export async function fetchBudgetTargets({ account, from, to } = {}) {
+    if (!isMonthKey(from) || !isMonthKey(to)) return {};
+    const accounts = BUDGET_ACCOUNTS.includes(account) ? [account] : BUDGET_ACCOUNTS;
+    const entries = await fetchBudgetEntries({ accounts });
+    const months = monthsBetween(from, to);
+    return sumGroups(accounts.map((name) => resolveTargets({ ...entries[name], months })));
+}
+
+const budgetKeyError = ({ account, category }) => {
+    if (!BUDGET_ACCOUNTS.includes(account)) return 'invalid account';
+    if (!Categories[category]) return 'invalid category';
+    return null;
+};
+
+const amountError = (amount) => (
+    amount === null || (typeof amount === 'number' && Number.isFinite(amount)) ? null : 'invalid amount'
+);
+
+const budgetError = (entry) => budgetKeyError(entry)
+    ?? (isMonthKey(entry.effectiveFrom) ? null : 'invalid month')
+    ?? amountError(entry.amount);
+
+const exceptionError = (entry) => budgetKeyError(entry)
+    ?? (isMonthKey(entry.month) ? null : 'invalid month')
+    ?? amountError(entry.amount);
+
+const UPSERT_BUDGET = `
+    INSERT INTO budgets (account, category, amount, effective_from)
+    VALUES ($1, $2, $3, $4::date)
+    ON CONFLICT (account, category, effective_from) DO UPDATE SET amount = EXCLUDED.amount`;
+
+const UPSERT_EXCEPTION = `
+    INSERT INTO budget_exceptions (account, category, amount, month)
+    VALUES ($1, $2, $3, $4::date)
+    ON CONFLICT (account, category, month) DO UPDATE SET amount = EXCLUDED.amount`;
+
+const runWrite = async (name, fn) => {
+    try {
+        await fn(getSql());
+        return { ok: true };
+    } catch (error) {
+        console.error(`${name} failed:`, error);
+        return { ok: false, error: error.message ?? `${name} failed` };
+    }
+};
+
+// amount null = no target from effectiveFrom on.
+export async function setBudget({ account, category, amount, effectiveFrom } = {}) {
+    'use server';
+    const error = budgetError({ account, category, amount, effectiveFrom });
+    if (error) return { ok: false, error };
+    return runWrite('setBudget', (sql) => sql(UPSERT_BUDGET, [account, category, amount, toMonthStart(effectiveFrom)]));
+}
+
+export async function deleteBudget({ account, category, effectiveFrom } = {}) {
+    'use server';
+    const error = budgetKeyError({ account, category }) ?? (isMonthKey(effectiveFrom) ? null : 'invalid month');
+    if (error) return { ok: false, error };
+    return runWrite('deleteBudget', (sql) => sql(
+        'DELETE FROM budgets WHERE account = $1 AND category = $2 AND effective_from = $3::date',
+        [account, category, toMonthStart(effectiveFrom)],
+    ));
+}
+
+// amount null = no target for this month only.
+export async function setBudgetException({ account, category, amount, month } = {}) {
+    'use server';
+    const error = exceptionError({ account, category, amount, month });
+    if (error) return { ok: false, error };
+    return runWrite('setBudgetException', (sql) => sql(UPSERT_EXCEPTION, [account, category, amount, toMonthStart(month)]));
+}
+
+export async function deleteBudgetException({ account, category, month } = {}) {
+    'use server';
+    const error = budgetKeyError({ account, category }) ?? (isMonthKey(month) ? null : 'invalid month');
+    if (error) return { ok: false, error };
+    return runWrite('deleteBudgetException', (sql) => sql(
+        'DELETE FROM budget_exceptions WHERE account = $1 AND category = $2 AND month = $3::date',
+        [account, category, toMonthStart(month)],
+    ));
+}
+
+// One-time import of the old localStorage budgets. All or nothing.
+export async function importLegacyBudgets({ budgets = [], exceptions = [] } = {}) {
+    'use server';
+    const invalid = budgets.map(budgetError).find(Boolean) ?? exceptions.map(exceptionError).find(Boolean);
+    if (invalid) return { ok: false, error: invalid };
+    const total = budgets.length + exceptions.length;
+    if (total === 0) return { ok: true, data: { imported: 0 } };
+    try {
+        const sql = getSql();
+        await sql.transaction([
+            ...budgets.map((b) => sql(UPSERT_BUDGET, [b.account, b.category, b.amount, toMonthStart(b.effectiveFrom)])),
+            ...exceptions.map((e) => sql(UPSERT_EXCEPTION, [e.account, e.category, e.amount, toMonthStart(e.month)])),
+        ]);
+        return { ok: true, data: { imported: total } };
+    } catch (error) {
+        console.error('importLegacyBudgets failed:', error);
+        return { ok: false, error: error.message ?? 'import failed' };
     }
 }
