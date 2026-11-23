@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local DB seeds (real budget numbers; run by hand, never committed)
+db/seeds/
