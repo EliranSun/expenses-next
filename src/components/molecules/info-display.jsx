@@ -32,8 +32,15 @@ const InfoDisplay = ({
 }) => {
   if (!isVisible) return null;
 
-  const percentage =
-    outOf && outOf !== 0 ? Math.min((Math.abs(amount) / Math.abs(outOf)) * 100, 100) : 0;
+  // No target (null/undefined) shows a dash and no bar. A 0 target is real:
+  // any spending is over.
+  const hasTarget = outOf != null;
+  let percentage = 0;
+  if (hasTarget) {
+    percentage = outOf === 0
+      ? (Math.abs(amount) > 0 ? 100 : 0)
+      : Math.min((Math.abs(amount) / Math.abs(outOf)) * 100, 100);
+  }
 
   return (
     <div
@@ -72,23 +79,26 @@ const InfoDisplay = ({
             isPositive={showColorIndication && amount > 0}
             isNegative={showColorIndication && amount < 0}
           />
-          <CurrencyAmount amount={outOf} short={round} />
+          {hasTarget && <CurrencyAmount amount={outOf} short={round} />}
         </div>
 
         {/* Progress bar */}
-        <div className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-  <div
-    style={{ width: `${percentage}%` }}
-    className={classNames("h-full transition-all duration-300", {
-      "bg-green-500 dark:bg-green-400": percentage < 100,
-      "bg-red-500 dark:bg-red-400": percentage >= 100,
-    })}
-  />
-</div>
+        {hasTarget && (
+          <div className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+            <div
+              data-testid="progress"
+              style={{ width: `${percentage}%` }}
+              className={classNames("h-full transition-all duration-300", {
+                "bg-green-500 dark:bg-green-400": percentage < 100,
+                "bg-red-500 dark:bg-red-400": percentage >= 100,
+              })}
+            />
+          </div>
+        )}
 
         {/* Optional percentage text */}
         <span className="text-xs mt-1 text-gray-500">
-          {Number.isFinite(percentage) ? `${Math.round(percentage)}%` : "—"}
+          {hasTarget && Number.isFinite(percentage) ? `${Math.round(percentage)}%` : "—"}
         </span>
       </div>
     </div>
