@@ -78,3 +78,71 @@ export const buildBudgetData = (categoryTotals = {}) => {
         categoryTotals,
     };
 };
+
+// Month-by-month budget vs. actual for the /budget grid.
+// actualRows: [{ month, category, total }] from fetchCategoryMonthlyTotals
+// (spending positive, income as absolute values). targets: resolved targets
+// per month. A cell is 'within' when an expense stays at or under its target
+// or income / net reach theirs, 'missed' otherwise, 'none' without a target.
+const cellStatus = (actual, target, higherIsBetter) => {
+    if (target === undefined) return 'none';
+    const within = higherIsBetter ? actual >= target : actual <= target;
+    return within ? 'within' : 'missed';
+};
+
+const makeCell = (month, actual, target, higherIsBetter) => ({
+    month,
+    actual,
+    target,
+    status: cellStatus(actual, target, higherIsBetter),
+});
+
+const sumValues = (entries) => entries.reduce((sum, [, value]) => sum + value, 0);
+
+export const buildBudgetGrid = ({ months = [], actualRows = [], targets = {} }) => {
+    const actual = {};
+    const spentByCategory = {};
+    const monthSet = new Set(months);
+    actualRows.forEach(({ month, category, total }) => {
+        if (!monthSet.has(month)) return;
+        const monthActual = (actual[month] ??= {});
+        monthActual[category] = (monthActual[category] ?? 0) + total;
+        spentByCategory[category] = (spentByCategory[category] ?? 0) + total;
+    });
+
+    const categories = new Set(Object.keys(spentByCategory));
+    months.forEach((month) => Object.keys(targets[month] ?? {}).forEach((c) => categories.add(c)));
+    const expenseCategories = [...categories]
+        .filter((c) => c !== 'income')
+        .sort((a, b) => (spentByCategory[b] ?? 0) - (spentByCategory[a] ?? 0));
+    const ordered = categories.has('income') ? ['income', ...expenseCategories] : expenseCategories;
+
+    const rows = ordered.map((category) => ({
+        category,
+        cells: months.map((month) => makeCell(
+            month,
+            actual[month]?.[category] ?? 0,
+            targets[month]?.[category],
+            category === 'income',
+        )),
+    }));
+
+    const totals = { income: { cells: [] }, expenses: { cells: [] }, net: { cells: [] } };
+    months.forEach((month) => {
+        const monthActual = actual[month] ?? {};
+        const monthTargets = targets[month] ?? {};
+        const incomeActual = monthActual.income ?? 0;
+        const expensesActual = sumValues(Object.entries(monthActual).filter(([c]) => c !== 'income'));
+        const expenseTargets = Object.entries(monthTargets).filter(([c]) => c !== 'income');
+        const incomeTarget = monthTargets.income;
+        const expensesTarget = expenseTargets.length ? sumValues(expenseTargets) : undefined;
+        const netTarget = incomeTarget === undefined && expensesTarget === undefined
+            ? undefined
+            : (incomeTarget ?? 0) - (expensesTarget ?? 0);
+        totals.income.cells.push(makeCell(month, incomeActual, incomeTarget, true));
+        totals.expenses.cells.push(makeCell(month, expensesActual, expensesTarget, false));
+        totals.net.cells.push(makeCell(month, incomeActual - expensesActual, netTarget, true));
+    });
+
+    return { rows, totals };
+};

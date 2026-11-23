@@ -1,4 +1,4 @@
-import { buildBudgetData, isMonthKey, resolveTargets, sumGroups, toMonthStart } from './budget';
+import { buildBudgetData, buildBudgetGrid, isMonthKey, resolveTargets, sumGroups, toMonthStart } from './budget';
 
 const groceries = [
     { category: 'groceries', amount: 1000, effectiveFrom: '2025-01' },
@@ -88,5 +88,58 @@ describe('month keys', () => {
         expect(isMonthKey('2026-13')).toBe(false);
         expect(isMonthKey('2026-3')).toBe(false);
         expect(isMonthKey(undefined)).toBe(false);
+    });
+});
+
+describe('buildBudgetGrid', () => {
+    const months = ['2026-01', '2026-02'];
+    const actualRows = [
+        { month: '2026-01', category: 'income', total: 14000 },
+        { month: '2026-01', category: 'groceries', total: 1200 },
+        { month: '2026-01', category: 'restaurants', total: 300 },
+        { month: '2026-02', category: 'groceries', total: 900 },
+        { month: '2026-02', category: 'income', total: 16000 },
+    ];
+    const targets = {
+        '2026-01': { income: 15000, groceries: 1000 },
+        '2026-02': { income: 15000, groceries: 1000 },
+    };
+    const grid = buildBudgetGrid({ months, actualRows, targets });
+    const row = (category) => grid.rows.find((r) => r.category === category);
+
+    it('puts income first, then expenses by total spent', () => {
+        expect(grid.rows.map((r) => r.category)).toEqual(['income', 'groceries', 'restaurants']);
+    });
+
+    it('marks expense over target as missed', () => {
+        expect(row('groceries').cells.map((c) => c.status)).toEqual(['missed', 'within']);
+    });
+
+    it('marks income below target as missed', () => {
+        expect(row('income').cells.map((c) => c.status)).toEqual(['missed', 'within']);
+    });
+
+    it('cell has status none without target', () => {
+        expect(row('restaurants').cells[0]).toEqual({ month: '2026-01', actual: 300, target: undefined, status: 'none' });
+    });
+
+    it('fills months without spending with zero', () => {
+        expect(row('restaurants').cells[1]).toMatchObject({ actual: 0 });
+    });
+
+    it('totals only sum budgeted categories', () => {
+        expect(grid.totals.expenses.cells[0]).toEqual({ month: '2026-01', actual: 1500, target: 1000, status: 'missed' });
+        expect(grid.totals.net.cells[0]).toEqual({ month: '2026-01', actual: 12500, target: 14000, status: 'missed' });
+    });
+
+    it('includes a budgeted category with no spending', () => {
+        const withCar = buildBudgetGrid({ months, actualRows, targets: { '2026-01': { car: 250 } } });
+        expect(withCar.rows.map((r) => r.category)).toContain('car');
+    });
+
+    it('totals have no target when nothing is budgeted', () => {
+        const empty = buildBudgetGrid({ months, actualRows, targets: {} });
+        expect(empty.totals.expenses.cells[0].status).toBe('none');
+        expect(empty.totals.net.cells[0].target).toBeUndefined();
     });
 });

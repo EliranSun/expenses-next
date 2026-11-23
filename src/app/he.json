@@ -10,6 +10,8 @@
     "bottom_line": "שורה תחתונה",
     "budget": "תקציב הוצאות",
     "budget_title": "תקצוב לחודש הנבחר",
+    "budget_category": "קטגוריה",
+    "budget_vs_actual": "בפועל מול יעד",
     "actual_title": "לפי המסך הנוכחי",
     "all": "כל הקטגוריות",
     "budget_difference": "כמה נשאר מהתקציב",
