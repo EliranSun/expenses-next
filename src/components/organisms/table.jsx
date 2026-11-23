@@ -4,7 +4,6 @@ import { TableRow } from "../atoms/table-row";
 import keys from "@/app/he.json";
 import { useMemo, useState, Fragment } from "react";
 import { useSearchParams } from "next/navigation";
-import { Budget } from "@/constants/budget";
 import InfoDisplay from "../molecules/info-display";
 import { orderBy } from "lodash";
 import SortableTableHeader from "../molecules/sortable-table-header";
@@ -59,21 +58,6 @@ export default function Table({
 
     const [rowIdsToFilter, setRowIdsToFilter] = useState([]);
     const [sortCriteria, setSortCriteria] = useState(querySort ? querySort.split(":") : ["date", "asc"]);
-    const temporalBudget = useMemo(() => Budget[year]?.[month]?.[account] || 0, [year, month, account]);
-
-    const budget = useMemo(() => {
-        if (!temporalBudget) return 0;
-
-        return Object.keys(temporalBudget).reduce((acc, key) => {
-            if (key === "income") return acc;
-
-            if (categories.length > 0 ? categories.includes(key) : true) {
-                acc += temporalBudget[key];
-            }
-            return acc;
-        }, 0);
-    }, [year, month, categories, temporalBudget]);
-
     const filteredRows = useMemo(() => {
         const foo = rows.filter((row) => {
             if (rowIdsToFilter.includes(row.id)) {

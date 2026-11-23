@@ -79,7 +79,7 @@ Fixes the silent failures and the broken SQL.
 
 ## Phase 3 — Get secrets/config out of git (½ day)
 
-- [ ] Move `src/constants/budget.js` (real budget numbers, account codes
+- [x] Move `src/constants/budget.js` (real budget numbers, account codes
       `3361`, `9325`, `170-489748`, `754-320766`) into a `budgets` table in
       Postgres, fetched server-side. Provide a one-off seed script.
 - [ ] Move account-number → logical-account mapping
@@ -108,7 +108,7 @@ is duplicated in three places (`table.jsx`,
       (`src/features/PlainSearchableTable/index.jsx:34`,
       `src/components/organisms/table.jsx:23`,
       `src/app/money/Currency.jsx`).
-- [ ] Lift budget calculation out of `table.jsx` into `src/utils/budget.js`
+- [x] Lift budget calculation out of `table.jsx` into `src/utils/budget.js`
       (now reading from DB after Phase 3).
 - [ ] Scope the `usePasteToRows` paste listener to the table container, not
       `document` (`usePasteToRows.js:55`). Memoise `pasteFilterLogic` in the

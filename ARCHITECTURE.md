@@ -49,7 +49,7 @@ graph TD
   Utils["utils/index.js"]
   Categories["Categories\n(constant)"]
   AccountConst["Account / AccountName\n(constant)"]
-  Budget["budget.js\n(constant)"]
+  Budget["utils/budget.js\n(target resolution)"]
 
   %% --- Page tree ---
   RootLayout --> HomePage
@@ -57,6 +57,13 @@ graph TD
   RootLayout --> MoneyPage
   RootLayout --> DuplicatesPage
   RootLayout --> CategoriesPage
+  RootLayout --> BudgetPage
+
+  BudgetPage --> MainNavBar
+  BudgetPage --> BudgetHistoryGrid["BudgetHistoryGrid"]
+  BudgetPage --> BudgetEditor["BudgetEditor"]
+  BudgetPage --> DB
+  BudgetPage --> Budget
 
   HomePage --> MainNavBar
   HomePage --> ExpensesExplorer
@@ -73,6 +80,7 @@ graph TD
   BudgetView --> ExpensesTileData
   BudgetView --> Currency
   BudgetView --> Budget
+  DB --> Budget
 
   DuplicatesPage --> MainNavBar
   DuplicatesPage --> DuplicateGroupList["DuplicateGroupList\n(organism)"]
@@ -158,7 +166,7 @@ graph TD
 | **Molecules** | `MainNavBar`, `NavBar`, `InfoDisplay`, `CategoriesDropdown`, `SortableTableHeader` |
 | **Atoms** | `TableRow`, `CurrencyAmount`, `Currency`, `Search` |
 | **Hooks** | `useFilteredExpenses`, `usePasteToRows`, `useKeyboardControl`, `useSort` |
-| **Server/Utils** | `db.js`, `utils/index.js`, `Categories`, `Account`, `Budget` |
+| **Server/Utils** | `db.js`, `utils/index.js`, `utils/budget.js`, `Categories`, `Account` |
 
 ## Pages
 
@@ -167,7 +175,8 @@ graph TD
 | `/` | `src/app/page.js` | Dashboard — one filtered period of expenses shown as `view=list\|columns\|calendar\|treemap\|budget` (view is client-side, persisted to URL + localStorage). Search, account/year/month/category filters and tap-to-hide apply to every view |
 | `/add` | `src/app/add/page.js` | Paste-to-add unhandled expenses |
 | `/money` | `src/app/money/page.js` | Redirects to `/?view=budget` (keeps `year`/`month`/`account`) |
-| `/categories` | `src/app/categories/page.js` | Category totals over time: line/bar/stacked charts, date range + account filters. Params: `category`, `from`/`to` (`YYYY-MM`), `account`, `chart`. Category links elsewhere build URLs with `categoryHref` (`src/utils/categoryRange.js`) |
+| `/categories` | `src/app/categories/page.js` | Category totals over time: line/bar/stacked charts, date range + account filters. The line chart adds a dashed budget target per category. Params: `category`, `from`/`to` (`YYYY-MM`), `account`, `chart`. Category links elsewhere build URLs with `categoryHref` (`src/utils/categoryRange.js`) |
+| `/budget` | `src/app/budget/page.js` | Budget per account group (`account=private\|shared\|wife\|all`, `from`/`to`): month-by-month budget vs. actual grid, editor for values that apply from a chosen month onward plus one-month exceptions (hidden under `all`), one-time import of old localStorage budgets |
 
 ## Components
 
@@ -196,7 +205,7 @@ graph TD
   - `ListView` / `ColumnsView` — expenses grouped by category
   - `CalendarView` — month grid with per-day totals and heat shading; tap a day to list it. Year-only shows 12 mini heat maps
   - `TreemapView` — zoomable treemap of expenses or income (category → merchant → transaction). Tile area always matches the amount; tiles too small to label fold into an "N more" tile of the same total area, and tapping any branch zooms in so its children fill the map. Layout and bucketing live in `treemapLayout.js` (`d3-hierarchy` squarify)
-  - `BudgetView` — actual vs. budget for the month (`groupExpensesByMonth` + `getBudgetForMonth`)
+  - `BudgetView` — actual vs. budget for the month (`groupExpensesByMonth` + targets from `fetchBudgetTargets`, passed down from `src/app/page.js`)
   - `ViewSwitcher`, `MonthStepper` (prev/next month, keeps other params), `ExpenseRow`
 - **`PasteableExpensesTable`** (`src/features/PasteableExpensesTable/index.jsx`) — Table that accepts clipboard paste input and deduplicates against existing expenses
 - **`Search`** (`src/features/Search/index.jsx`) — Real-time text search with amount fuzzy matching (±5%)
@@ -234,7 +243,10 @@ Server (db.js / Neon PostgreSQL)
 |---|---|
 | `src/constants/index.js` | `Categories` — name (Hebrew), emoji, hex color per category |
 | `src/constants/account.js` | `PrivateAccounts`, `SharedAccounts`, `AccountName` id→name map |
-| `src/constants/budget.js` | Monthly budget limits per year/account/category |
+
+## Budgets
+
+Stored in Postgres (`db/migrations/0005_budgets.sql`): `budgets` (a value per account group + category that applies from `effective_from` until a later row replaces it; `NULL` = no target, `0` = spend nothing) and `budget_exceptions` (one month only). `all` is the sum of `private`, `shared`, `wife`. `src/utils/budget.js` resolves rows into per-month targets (`resolveTargets`, `sumGroups`) and builds the `/budget` grid and income/expense totals. Real numbers are seeded by hand from the git-ignored `db/seeds/`.
 
 ## External Dependencies
 
