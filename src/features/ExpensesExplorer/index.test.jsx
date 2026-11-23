@@ -172,16 +172,29 @@ describe('ExpensesExplorer calendar view', () => {
 describe('ExpensesExplorer budget view', () => {
     afterEach(() => { mockParams = new URLSearchParams(); });
 
-    it('notes that budget targets are private when another account is filtered', () => {
-        mockParams = new URLSearchParams('year=26&month=09&view=budget&account=shared');
-        render(<ExpensesExplorer items={monthItems} />);
+    const tile = (label) => screen.getByText(label).closest('a');
 
-        expect(screen.getByText(/יעדי התקציב מוגדרים לחשבונות הפרטיים/)).toBeInTheDocument();
+    it('compares against the passed targets', () => {
+        mockParams = new URLSearchParams('year=26&month=09&view=budget&account=private');
+        render(<ExpensesExplorer items={monthItems} budgetTargets={{ groceries: 777 }} />);
+
+        const groceries = within(tile('מצרכים'));
+        expect(groceries.getAllByTestId('currency-amount').map((el) => el.textContent).join(' ')).toMatch(/777/);
+        expect(groceries.getByTestId('progress')).toBeInTheDocument();
     });
 
-    it('has no note for the private account', () => {
+    it('shows a dash for a category without a target', () => {
         mockParams = new URLSearchParams('year=26&month=09&view=budget&account=private');
-        render(<ExpensesExplorer items={monthItems} />);
+        render(<ExpensesExplorer items={monthItems} budgetTargets={{ groceries: 777 }} />);
+
+        const subscriptions = within(tile('מינויים'));
+        expect(subscriptions.queryByTestId('progress')).not.toBeInTheDocument();
+        expect(subscriptions.getByText('—')).toBeInTheDocument();
+    });
+
+    it('has no private-only note for any account', () => {
+        mockParams = new URLSearchParams('year=26&month=09&view=budget&account=shared');
+        render(<ExpensesExplorer items={monthItems} budgetTargets={{}} />);
 
         expect(screen.queryByText(/יעדי התקציב מוגדרים לחשבונות הפרטיים/)).not.toBeInTheDocument();
         expect(screen.getByText('SUPERMARKET')).toBeInTheDocument();

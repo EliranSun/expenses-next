@@ -102,6 +102,7 @@ function ExpensesExplorerInner({
     items = [],
     updateExpense,
     deleteExpense,
+    budgetTargets,
 }) {
     const searchParams = useSearchParams();
     const router = useRouter();
@@ -300,7 +301,7 @@ function ExpensesExplorerInner({
             case 'treemap':
                 return <TreemapView items={visibleItems} onHide={hideItem} onEdit={setEditingId} />;
             case 'budget':
-                return <BudgetView items={visibleItems} year={year} month={month} account={account} />;
+                return <BudgetView items={visibleItems} year={year} month={month} account={account} budgetTargets={budgetTargets} />;
             default:
                 return <ListView sortedCategories={sortedCategories} trendHref={trendHref} onHide={hideItem} onEdit={setEditingId} />;
         }
