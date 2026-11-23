@@ -1,4 +1,4 @@
-import { buildBudgetData, buildBudgetGrid, isMonthKey, resolveTargets, sumGroups, toMonthStart } from './budget';
+import { buildBudgetData, buildBudgetGrid, isMonthKey, mapLegacyOverrides, resolveTargets, sumGroups, toMonthStart } from './budget';
 
 const groceries = [
     { category: 'groceries', amount: 1000, effectiveFrom: '2025-01' },
@@ -141,5 +141,32 @@ describe('buildBudgetGrid', () => {
         const empty = buildBudgetGrid({ months, actualRows, targets: {} });
         expect(empty.totals.expenses.cells[0].status).toBe('none');
         expect(empty.totals.net.cells[0].target).toBeUndefined();
+    });
+});
+
+describe('mapLegacyOverrides', () => {
+    it('maps default and month entries', () => {
+        expect(mapLegacyOverrides({
+            default: { groceries: 900, vacation: 0 },
+            '2025-12': { gifts: 300 },
+        })).toEqual({
+            budgets: [
+                { account: 'private', category: 'groceries', amount: 900, effectiveFrom: '2025-07' },
+                { account: 'private', category: 'vacation', amount: 0, effectiveFrom: '2025-07' },
+            ],
+            exceptions: [{ account: 'private', category: 'gifts', amount: 300, month: '2025-12' }],
+        });
+    });
+
+    it('drops non-numeric values and unknown keys', () => {
+        expect(mapLegacyOverrides({
+            default: { groceries: 'abc', nope: 5 },
+            junk: { gifts: 1 },
+            '2025-12': { gifts: null },
+        })).toEqual({ budgets: [], exceptions: [] });
+    });
+
+    it('handles a missing or broken payload', () => {
+        expect(mapLegacyOverrides(null)).toEqual({ budgets: [], exceptions: [] });
     });
 });

@@ -2,6 +2,8 @@
 // account groups for "all", and income/expense totals. Pure functions; the
 // DB access lives in db.js.
 
+import { Categories } from '@/constants';
+
 export const BUDGET_ACCOUNTS = ['private', 'shared', 'wife'];
 
 const MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -77,6 +79,30 @@ export const buildBudgetData = (categoryTotals = {}) => {
         total: totalIncome - totalExpenses,
         categoryTotals,
     };
+};
+
+// The old localStorage budgets ({ default: {cat: n}, 'YYYY-MM': {cat: n} }),
+// all private, as setBudget / setBudgetException arguments. Defaults apply
+// from 2025-07, the month after the old hardcoded history ends.
+export const LEGACY_DEFAULT_FROM = '2025-07';
+
+export const mapLegacyOverrides = (overrides) => {
+    const budgets = [];
+    const exceptions = [];
+    if (!overrides || typeof overrides !== 'object') return { budgets, exceptions };
+    const valid = (category, amount) => Categories[category] && typeof amount === 'number' && Number.isFinite(amount);
+    Object.entries(overrides.default ?? {}).forEach(([category, amount]) => {
+        if (valid(category, amount)) {
+            budgets.push({ account: 'private', category, amount, effectiveFrom: LEGACY_DEFAULT_FROM });
+        }
+    });
+    Object.entries(overrides).forEach(([month, values]) => {
+        if (!isMonthKey(month) || !values || typeof values !== 'object') return;
+        Object.entries(values).forEach(([category, amount]) => {
+            if (valid(category, amount)) exceptions.push({ account: 'private', category, amount, month });
+        });
+    });
+    return { budgets, exceptions };
 };
 
 // Month-by-month budget vs. actual for the /budget grid.

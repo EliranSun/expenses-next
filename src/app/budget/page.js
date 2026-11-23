@@ -1,11 +1,24 @@
 import { MainNavBar } from "@/components/molecules/MainNavBar";
 import { Accounts } from "@/constants/account";
-import { fetchBudgetTargets, fetchCategoryMonthlyTotals } from "@/utils/db";
+import {
+    deleteBudget,
+    deleteBudgetException,
+    fetchBudgetEntries,
+    fetchBudgetTargets,
+    fetchCategoryMonthlyTotals,
+    importLegacyBudgets,
+    setBudget,
+    setBudgetException,
+} from "@/utils/db";
 import { buildBudgetGrid } from "@/utils/budget";
 import { monthsBetween, parseRange } from "@/utils/categoryRange";
 import keys from "@/app/he.json";
 import { AccountTabs, BUDGET_PAGE_ACCOUNTS } from "./AccountTabs";
+import { BudgetEditor } from "./BudgetEditor";
 import { BudgetHistoryGrid } from "./BudgetHistoryGrid";
+import { LegacyBudgetImport } from "./LegacyBudgetImport";
+
+const actions = { setBudget, deleteBudget, setBudgetException, deleteBudgetException };
 
 export default async function BudgetPage({ searchParams }) {
     const sp = await searchParams;
@@ -15,11 +28,13 @@ export default async function BudgetPage({ searchParams }) {
 
     // Same guard as /categories: a group with no account numbers has no rows.
     const accountNumbers = Accounts[account];
-    const [actualRows, targets] = await Promise.all([
+    const isAll = account === "all";
+    const [actualRows, targets, entries] = await Promise.all([
         accountNumbers.length
             ? fetchCategoryMonthlyTotals({ startDate: range.startDate, endDate: range.endDate, accounts: accountNumbers })
             : [],
         fetchBudgetTargets({ account, from: range.from, to: range.to }),
+        isAll ? null : fetchBudgetEntries({ accounts: [account] }),
     ]);
     const grid = buildBudgetGrid({ months, actualRows, targets });
 
@@ -35,7 +50,12 @@ export default async function BudgetPage({ searchParams }) {
                     <h2 className="text-xl font-bold">{keys.budget_vs_actual}</h2>
                     <BudgetHistoryGrid grid={grid} months={months} account={account} />
                 </section>
-                {/* Editor (Task 7) */}
+                <LegacyBudgetImport importLegacyBudgets={importLegacyBudgets} />
+                {isAll ? (
+                    <p className="text-sm text-gray-500">{keys.budget_all_readonly}</p>
+                ) : (
+                    <BudgetEditor account={account} entries={entries[account]} actions={actions} />
+                )}
             </div>
         </div>
     );
