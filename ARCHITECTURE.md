@@ -62,6 +62,8 @@ graph TD
   BudgetPage --> MainNavBar
   BudgetPage --> BudgetHistoryGrid["BudgetHistoryGrid"]
   BudgetPage --> BudgetEditor["BudgetEditor"]
+  BudgetEditor --> CategoryStats["CategoryStats"]
+  BudgetPage --> BudgetStats["budgetStats.js\n(past spending figures)"]
   BudgetPage --> DB
   BudgetPage --> Budget
 
@@ -246,7 +248,7 @@ Server (db.js / Neon PostgreSQL)
 
 ## Budgets
 
-Stored in Postgres (`db/migrations/0005_budgets.sql`): `budgets` (a value per account group + category that applies from `effective_from` until a later row replaces it; `NULL` = no target, `0` = spend nothing) and `budget_exceptions` (one month only). `all` is the sum of `private`, `shared`, `wife`. `src/utils/budget.js` resolves rows into per-month targets (`resolveTargets`, `sumGroups`) and builds the `/budget` grid and income/expense totals. Real numbers are seeded by hand from the git-ignored `db/seeds/`.
+Stored in Postgres (`db/migrations/0005_budgets.sql`): `budgets` (a value per account group + category that applies from `effective_from` until a later row replaces it; `NULL` = no target, `0` = spend nothing) and `budget_exceptions` (one month only). `all` is the sum of `private`, `shared`, `wife`. `src/utils/budget.js` resolves rows into per-month targets (`resolveTargets`, `sumGroups`) and builds the `/budget` grid and income/expense totals. `src/utils/budgetStats.js` computes the past-spending figures on the editor cards from the 12 latest months with data; months with far fewer transactions than usual (not fully imported) are skipped and named on the page. Real numbers are seeded by hand from the git-ignored `db/seeds/`.
 
 ## External Dependencies
 
