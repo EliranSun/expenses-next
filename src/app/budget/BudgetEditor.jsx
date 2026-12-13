@@ -7,6 +7,7 @@ import { Categories } from "@/constants";
 import { resolveTargets } from "@/utils/budget";
 import { monthKeyOf } from "@/utils/categoryRange";
 import keys from "@/app/he.json";
+import { AmountCheck, CategoryStats, ExceptionStats, StatsBasis } from "./CategoryStats";
 
 const amountFormat = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 0 });
 const formatAmount = (amount) => (amount == null ? keys.budget_no_target : amountFormat.format(amount));
@@ -42,7 +43,7 @@ const useRunAction = () => {
     };
 };
 
-const CategoryEditRow = ({ account, category, name, emoji, history, currentMonth, run, actions }) => {
+const CategoryEditRow = ({ account, category, name, emoji, history, summary, currentMonth, run, actions }) => {
     const [amount, setAmount] = useState("");
     const [from, setFrom] = useState(currentMonth);
     const parsed = parseAmount(amount);
@@ -55,6 +56,10 @@ const CategoryEditRow = ({ account, category, name, emoji, history, currentMonth
         }
         return row;
     }, [history, currentMonth]);
+
+    // What the past is compared against: the typed amount, else the target.
+    const considered = parsed ?? current?.amount ?? undefined;
+    const isIncome = category === "income";
 
     const save = async (value) => {
         const ok = await run(actions.setBudget, { account, category, amount: value, effectiveFrom: from });
@@ -89,6 +94,7 @@ const CategoryEditRow = ({ account, category, name, emoji, history, currentMonth
                     ))}
                 </ul>
             )}
+            {summary && <CategoryStats summary={summary} amount={considered} isIncome={isIncome} />}
             <div className="flex flex-wrap items-center gap-2">
                 <input
                     type="number"
@@ -110,54 +116,59 @@ const CategoryEditRow = ({ account, category, name, emoji, history, currentMonth
                     {keys.budget_stop}
                 </button>
             </div>
+            {summary && <AmountCheck summary={summary} amount={considered} isIncome={isIncome} />}
         </div>
     );
 };
 
-const ExceptionRow = ({ account, category, name, emoji, month, regular, existing, run, actions }) => {
+const ExceptionRow = ({ account, category, name, emoji, month, regular, existing, stats, run, actions }) => {
     const [amount, setAmount] = useState(existing?.amount != null ? String(existing.amount) : "");
     const parsed = parseAmount(amount);
 
     return (
-        <div role="group" aria-label={name} className="flex items-center justify-between gap-2 bg-white dark:bg-black rounded-lg p-3 shadow-sm">
-            <span className="flex items-center gap-2 flex-1">
-                <span>{emoji}</span>
-                <span>{name}</span>
-            </span>
-            <input
-                type="number"
-                inputMode="numeric"
-                aria-label={keys.budget_amount}
-                value={amount}
-                placeholder={regular === undefined ? "—" : String(regular)}
-                onChange={(e) => setAmount(e.target.value)}
-                className={`${inputClass} w-24 text-end`} />
-            <button
-                type="button"
-                disabled={parsed === undefined}
-                onClick={() => run(actions.setBudgetException, { account, category, amount: parsed, month })}
-                className={buttonClass}>
-                {keys.budget_save}
-            </button>
-            {existing ? (
+        <div role="group" aria-label={name} className="bg-white dark:bg-black rounded-lg p-3 shadow-sm space-y-2">
+            <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 flex-1">
+                    <span>{emoji}</span>
+                    <span>{name}</span>
+                </span>
+                <input
+                    type="number"
+                    inputMode="numeric"
+                    aria-label={keys.budget_amount}
+                    value={amount}
+                    placeholder={regular === undefined ? "—" : String(regular)}
+                    onChange={(e) => setAmount(e.target.value)}
+                    className={`${inputClass} w-24 text-end`} />
                 <button
                     type="button"
-                    aria-label={`${keys.budget_remove} ${month}`}
-                    onClick={() => run(actions.deleteBudgetException, { account, category, month })}
-                    className="text-gray-400 hover:text-red-500">
-                    ✕
+                    disabled={parsed === undefined}
+                    onClick={() => run(actions.setBudgetException, { account, category, amount: parsed, month })}
+                    className={buttonClass}>
+                    {keys.budget_save}
                 </button>
-            ) : (
-                <span className="w-4" />
-            )}
+                {existing ? (
+                    <button
+                        type="button"
+                        aria-label={`${keys.budget_remove} ${month}`}
+                        onClick={() => run(actions.deleteBudgetException, { account, category, month })}
+                        className="text-gray-400 hover:text-red-500">
+                        ✕
+                    </button>
+                ) : (
+                    <span className="w-4" />
+                )}
+            </div>
+            {stats && <ExceptionStats stats={stats} category={category} month={month} />}
         </div>
     );
 };
 
 // Edits one account group's budgets. entries: { budgets, exceptions } as
 // returned by fetchBudgetEntries for that group. actions: the budget server
-// actions from db.js, passed in by the server page.
-export function BudgetEditor({ account, entries, actions, currentMonth = monthKeyOf(new Date()) }) {
+// actions from db.js, passed in by the server page. stats: past spending from
+// buildSpendingStats, shown on each card to help choose an amount.
+export function BudgetEditor({ account, entries, actions, stats, currentMonth = monthKeyOf(new Date()) }) {
     const run = useRunAction();
     const [exceptionMonth, setExceptionMonth] = useState(currentMonth);
 
@@ -184,15 +195,18 @@ export function BudgetEditor({ account, entries, actions, currentMonth = monthKe
             <section aria-label={keys.budget_edit_title} className="space-y-3">
                 <h2 className="text-xl font-bold">{keys.budget_edit_title}</h2>
                 <p className="text-sm text-gray-500">{keys.budget_edit_hint}</p>
+                {stats && <StatsBasis stats={stats} />}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+                    {/* Keyed by account so an unsaved amount can't be saved to another one. */}
                     {categoryEntries.map(([category, { name, emoji }]) => (
                         <CategoryEditRow
-                            key={category}
+                            key={`${account}-${category}`}
                             account={account}
                             category={category}
                             name={name}
                             emoji={emoji}
                             history={Object.hasOwn(historyByCategory, category) ? historyByCategory[category] : []}
+                            summary={stats?.byCategory[category]}
                             currentMonth={currentMonth}
                             run={run}
                             actions={actions} />
@@ -213,7 +227,7 @@ export function BudgetEditor({ account, entries, actions, currentMonth = monthKe
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                     {categoryEntries.map(([category, { name, emoji }]) => (
                         <ExceptionRow
-                            key={`${exceptionMonth}-${category}`}
+                            key={`${account}-${exceptionMonth}-${category}`}
                             account={account}
                             category={category}
                             name={name}
@@ -221,6 +235,7 @@ export function BudgetEditor({ account, entries, actions, currentMonth = monthKe
                             month={exceptionMonth}
                             regular={regularTargets[category]}
                             existing={monthExceptions[category]}
+                            stats={stats}
                             run={run}
                             actions={actions} />
                     ))}

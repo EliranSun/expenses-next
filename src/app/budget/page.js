@@ -10,8 +10,9 @@ import {
     setBudget,
     setBudgetException,
 } from "@/utils/db";
-import { buildBudgetGrid } from "@/utils/budget";
-import { monthsBetween, parseRange } from "@/utils/categoryRange";
+import { buildBudgetGrid, toMonthStart } from "@/utils/budget";
+import { buildSpendingStats, STATS_LOOKBACK_MONTHS } from "@/utils/budgetStats";
+import { addMonths, monthKeyOf, monthsBetween, parseRange } from "@/utils/categoryRange";
 import keys from "@/app/he.json";
 import { AccountTabs, BUDGET_PAGE_ACCOUNTS } from "./AccountTabs";
 import { BudgetEditor } from "./BudgetEditor";
@@ -25,16 +26,26 @@ export default async function BudgetPage({ searchParams }) {
     const account = BUDGET_PAGE_ACCOUNTS.includes(sp.account) ? sp.account : "private";
     const range = parseRange({ from: sp.from, to: sp.to });
     const months = monthsBetween(range.from, range.to);
+    const currentMonth = monthKeyOf(new Date());
 
     // Same guard as /categories: a group with no account numbers has no rows.
     const accountNumbers = Accounts[account];
     const isAll = account === "all";
-    const [actualRows, targets, entries] = await Promise.all([
+    const [actualRows, targets, entries, statsRows] = await Promise.all([
         accountNumbers.length
             ? fetchCategoryMonthlyTotals({ startDate: range.startDate, endDate: range.endDate, accounts: accountNumbers })
             : [],
         fetchBudgetTargets({ account, from: range.from, to: range.to }),
         isAll ? null : fetchBudgetEntries({ accounts: [account] }),
+        // The editor's figures always cover the latest months, whatever range
+        // the grid shows.
+        !isAll && accountNumbers.length
+            ? fetchCategoryMonthlyTotals({
+                startDate: toMonthStart(addMonths(currentMonth, -STATS_LOOKBACK_MONTHS)),
+                endDate: toMonthStart(currentMonth),
+                accounts: accountNumbers,
+            })
+            : [],
     ]);
     const grid = buildBudgetGrid({ months, actualRows, targets });
 
@@ -54,7 +65,11 @@ export default async function BudgetPage({ searchParams }) {
                 {isAll ? (
                     <p className="text-sm text-gray-500">{keys.budget_all_readonly}</p>
                 ) : (
-                    <BudgetEditor account={account} entries={entries[account]} actions={actions} />
+                    <BudgetEditor
+                        account={account}
+                        entries={entries[account]}
+                        actions={actions}
+                        stats={buildSpendingStats({ rows: statsRows, currentMonth })} />
                 )}
             </div>
         </div>
